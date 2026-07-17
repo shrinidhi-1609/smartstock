@@ -1,0 +1,116 @@
+.landing-container {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  background: linear-gradient(135deg, #0f1030 0%, #1a1a4e 40%, #3b2172 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.landing-overlay {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 30% 30%, rgba(124, 77, 255, 0.25), transparent 60%),
+              radial-gradient(circle at 70% 70%, rgba(0, 200, 255, 0.15), transparent 60%);
+  pointer-events: none;
+}
+
+.landing-content {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  color: white;
+  padding: 20px;
+}
+
+.landing-title {
+  font-size: 5.5rem;
+  font-weight: 800;
+  margin: 0;
+  perspective: 800px;
+}
+
+.word {
+  display: inline-block;
+  margin: 0 10px;
+  text-shadow:
+    0 1px 0 #ccc,
+    0 2px 0 #c9c9c9,
+    0 3px 0 #bbb,
+    0 4px 0 #b9b9b9,
+    0 5px 0 #aaa,
+    0 6px 1px rgba(0,0,0,.1),
+    0 0 5px rgba(0,0,0,.1),
+    0 1px 3px rgba(0,0,0,.3),
+    0 3px 5px rgba(0,0,0,.2),
+    0 5px 10px rgba(0,0,0,.25);
+  animation: float 4s ease-in-out infinite;
+}
+
+.word1 { color: #7c4dff; animation-delay: 0s; }
+.word2 { color: #00e5ff; animation-delay: 0.4s; }
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px) rotateX(0deg); }
+  50% { transform: translateY(-12px) rotateX(6deg); }
+}
+
+.landing-subtitle {
+  font-size: 1.4rem;
+  color: #d3d3f5;
+  margin-top: 10px;
+  letter-spacing: 1px;
+}
+
+.landing-quote {
+  font-style: italic;
+  font-size: 1.05rem;
+  color: #b9b9e8;
+  max-width: 500px;
+  margin: 25px auto 35px;
+  line-height: 1.6;
+}
+
+.get-started-btn {
+  background: linear-gradient(90deg, #7c4dff, #00e5ff);
+  border: none;
+  color: white;
+  font-size: 1.1rem;
+  font-weight: 600;
+  padding: 14px 38px;
+  border-radius: 30px;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(124, 77, 255, 0.4);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.get-started-btn:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 25px rgba(0, 229, 255, 0.5);
+}
+
+.floating-boxes {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.box {
+  position: absolute;
+  font-size: 2.5rem;
+  opacity: 0.25;
+  animation: drift 8s ease-in-out infinite;
+}
+
+.box1 { top: 15%; left: 10%; animation-delay: 0s; }
+.box2 { top: 70%; left: 20%; animation-delay: 2s; }
+.box3 { top: 20%; right: 15%; animation-delay: 4s; }
+.box4 { top: 65%; right: 10%; animation-delay: 6s; }
+
+@keyframes drift {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-20px) rotate(10deg); }
+}
