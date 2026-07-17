@@ -1,0 +1,14 @@
+package com.smartstock.inventory.repository;
+
+import com.smartstock.inventory.entity.Supplier;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+
+@Repository
+public interface SupplierRepository extends JpaRepository<Supplier, Long> {
+
+    // 🔑 Bulk upload ku venum — supplier name vechi match pண்ண
+    Optional<Supplier> findBySupplierNameIgnoreCase(String supplierName);
+}
