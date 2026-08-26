@@ -5,7 +5,8 @@ import {
   ShoppingCart, TrendingUp, Bell,
   ClipboardList, Menu, X, BarChart3,
   ChevronRight, LogOut, MapPin,
-  RefreshCw, UserPlus, Users, Sun, Moon
+  RefreshCw, UserPlus, Users, Sun, Moon,
+  Sparkles, PackagePlus
 } from "lucide-react";
 
 // ---- Theme tokens (matches Dashboard/Alerts/Orders: copper/cream light, charcoal dark) ----
@@ -62,6 +63,8 @@ const TINTS = {
     "linear-gradient(145deg, #cc9f68, #6f4a25)",  // Inventory
     "linear-gradient(145deg, #dfc47c, #96731a)",  // Sales
     "linear-gradient(145deg, #e0b076, #a8752f)",  // Forecast
+    "linear-gradient(145deg, #c98f6b, #935b2e)",  // Category Insights
+    "linear-gradient(145deg, #a87d5a, #5f4023)",  // Reorder Suggestions
     "linear-gradient(145deg, #baa088, #5c4530)",  // Alerts
     "linear-gradient(145deg, #d3a870, #7a5530)",  // Orders
     "linear-gradient(145deg, #c3aa93, #6d5540)",  // Add Staff
@@ -73,6 +76,8 @@ const TINTS = {
     "linear-gradient(145deg, #d3a870, #7a5530)",
     "linear-gradient(145deg, #e7cd7e, #a8841f)",
     "linear-gradient(145deg, #e9b97e, #b5813a)",
+    "linear-gradient(145deg, #d9a172, #a06636)",  // Category Insights
+    "linear-gradient(145deg, #c69a6f, #8a5f36)",  // Reorder Suggestions
     "linear-gradient(145deg, #c3aa93, #6d5540)",
     "linear-gradient(145deg, #d3a870, #7a5530)",
     "linear-gradient(145deg, #c9ac8c, #6d5540)",
@@ -86,6 +91,8 @@ const menuItems = [
   { icon: Warehouse, label: "Inventory", path: "/dashboard/inventory", group: "main" },
   { icon: ShoppingCart, label: "Sales", path: "/dashboard/sales", group: "main" },
   { icon: TrendingUp, label: "Forecast", path: "/dashboard/forecast", group: "main" },
+  { icon: Sparkles, label: "Category Insights", path: "/dashboard/category-insights", group: "main" },
+  { icon: PackagePlus, label: "Reorder Suggestions", path: "/dashboard/reorder", group: "main" },
   { icon: Bell, label: "Alerts", path: "/dashboard/alerts", group: "main" },
   { icon: ClipboardList, label: "Orders", path: "/dashboard/orders", group: "main" },
   { icon: UserPlus, label: "Add Staff", path: "/dashboard/add-staff", group: "admin", adminOnly: true },

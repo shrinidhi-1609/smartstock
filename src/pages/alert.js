@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import {
   AlertTriangle, CheckCircle,
   Bell, Clock, Package, Box,
-  ShoppingCart, TrendingDown, Zap, X, Sun, Moon
+  ShoppingCart, TrendingDown, Zap, X, Sun, Moon,
+  Sparkles, Loader2
 } from "lucide-react";
 import { productAPI } from "../services/api";
 import { getUserBusinessType, getUserId } from "../utils/businessType";
@@ -61,6 +62,12 @@ const TINTS = {
   ],
 };
 
+// AI Reorder Suggestions card tint — one distinct copper/gold gradient, reused per suggestion
+const AI_TINT = {
+  light: { grad: "linear-gradient(145deg, #e0b076, #a8752f)", shadow: "rgba(168,117,47,0.4)" },
+  dark:  { grad: "linear-gradient(145deg, #e9b97e, #b5813a)", shadow: "rgba(0,0,0,0.5)" },
+};
+
 // Alert-type accents — brown/copper family, critical ones a touch deeper (rust) to keep severity readable
 const ALERT_TYPES = {
   LOW_STOCK:  { light: "#a1502e", dark: "#e6a480", label: "Low Stock" },
@@ -83,8 +90,15 @@ export default function Alerts() {
     }
   });
 
+  // 🔑 AI Reorder Suggestions state
+  const [aiSuggestions, setAiSuggestions] = useState([]);
+  const [aiLoading, setAiLoading]         = useState(false);
+  const [aiFetched, setAiFetched]         = useState(false);
+  const [aiError, setAiError]             = useState("");
+
   const t = isDark ? THEMES.dark : THEMES.light;
   const tints = isDark ? TINTS.dark : TINTS.light;
+  const aiTint = isDark ? AI_TINT.dark : AI_TINT.light;
 
   const toggleTheme = () => {
     setIsDark(prev => {
@@ -204,6 +218,32 @@ export default function Alerts() {
     fetchAlerts();
   }, [businessType]);
 
+  // 🔑 AI Reorder Suggestions fetch
+  const fetchAiSuggestions = async () => {
+    setAiLoading(true);
+    setAiError("");
+    try {
+      const ownerId = getUserId();
+      const res = await fetch(
+        `http://localhost:8080/api/reorder/suggestions?businessType=${businessType}&ownerId=${ownerId}`
+      );
+      const data = await res.json();
+      if (Array.isArray(data) && data[0]?.error) {
+        setAiError(data[0].error);
+        setAiSuggestions([]);
+      } else {
+        setAiSuggestions(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error("Error fetching AI reorder suggestions:", err);
+      setAiError("Could not reach the AI assistant. Please try again.");
+      setAiSuggestions([]);
+    } finally {
+      setAiLoading(false);
+      setAiFetched(true);
+    }
+  };
+
   const handleResolve = (id) =>
     setAlerts(prev => prev.map(a =>
       a.id === id ? { ...a, resolved: true } : a
@@ -313,6 +353,83 @@ export default function Alerts() {
             </div>
           );
         })}
+      </div>
+
+      {/* 🔑 AI Reorder Suggestions section — matches existing card/3D-badge style */}
+      <div className="rounded-2xl p-6 mb-6"
+        style={{ background: t.cardBg, border: `1px solid ${t.border}`, boxShadow: t.cardShadow }}>
+        <div className="flex items-center justify-between mb-1 flex-wrap gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center"
+              style={{
+                background: aiTint.grad,
+                boxShadow: `0 6px 14px ${aiTint.shadow}, inset 0 1px 1px rgba(255,255,255,0.35), inset 0 -2px 3px rgba(0,0,0,0.2)`,
+              }}>
+              <Sparkles size={18} className="text-white" strokeWidth={2.2} />
+            </div>
+            <div>
+              <h2 className="font-bold text-lg" style={{ color: t.textPrimary }}>AI Reorder Suggestions</h2>
+              <p className="text-sm" style={{ color: t.textSecondary }}>
+                Gemini looks at your low-stock items and last 30 days of sales
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={fetchAiSuggestions}
+            disabled={aiLoading}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white"
+            style={{
+              background: `linear-gradient(135deg, ${t.accent}, ${isDark ? "#c26a2f" : "#8a4820"})`,
+              boxShadow: `0 8px 20px ${isDark ? "rgba(0,0,0,0.4)" : "rgba(184,98,46,0.3)"}`,
+              opacity: aiLoading ? 0.75 : 1,
+            }}>
+            {aiLoading
+              ? <Loader2 size={16} className="animate-spin" />
+              : <Sparkles size={16} />}
+            {aiLoading ? "Analyzing..." : "Get Suggestions"}
+          </button>
+        </div>
+
+        {aiError && (
+          <div className="mt-4 p-3 rounded-xl"
+            style={{ background: isDark ? "#4a2a1e" : "#f5ded2", border: `1px solid ${isDark ? "#c26a2f" : "#e0b076"}` }}>
+            <p className="text-sm" style={{ color: isDark ? "#e79a6a" : "#8a3a24" }}>{aiError}</p>
+          </div>
+        )}
+
+        {aiFetched && !aiError && aiSuggestions.length === 0 && (
+          <p className="text-center py-6 text-sm" style={{ color: t.textMuted }}>
+            No low-stock items right now — nothing to reorder!
+          </p>
+        )}
+
+        {aiSuggestions.length > 0 && (
+          <div className="space-y-3 mt-4">
+            {aiSuggestions.map((s, i) => (
+              <div key={i}
+                className="flex items-center gap-4 p-4 rounded-xl"
+                style={{ background: t.accentSoft, border: `1px solid ${t.border}` }}>
+                <div
+                  className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+                  style={{
+                    background: aiTint.grad,
+                    boxShadow: `0 4px 10px ${aiTint.shadow}, inset 0 1px 1px rgba(255,255,255,0.35)`,
+                  }}>
+                  <Package size={16} className="text-white" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold" style={{ color: t.textPrimary }}>{s.productName}</p>
+                  <p className="text-xs mt-0.5" style={{ color: t.textSecondary }}>{s.reason}</p>
+                </div>
+                <div className="text-right flex-shrink-0">
+                  <p className="text-xl font-bold" style={{ color: t.accent }}>{s.recommendedUnits}</p>
+                  <p className="text-xs" style={{ color: t.textMuted }}>units to order</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="flex gap-2 mb-6">

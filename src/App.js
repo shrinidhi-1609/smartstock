@@ -5,7 +5,8 @@ import ChatWidget from "./components/ChatWidget";
 import AdminRoute from "./components/AdminRoute";
 
 import LandingPage from "./pages/LandingPage";
-
+import CategoryInsights from "./pages/CategoryInsights";
+import ReorderSuggestions from "./pages/ReorderSuggestions";
 import Login from "./pages/login";
 import Register from "./pages/register";
 import Otp from "./pages/Otp";
@@ -121,6 +122,16 @@ export default function App() {
                     <Route
                       path="/forecast"
                       element={<Forecast />}
+                    />
+
+                    <Route
+                      path="/category-insights"
+                      element={<CategoryInsights />}
+                    />
+
+                    <Route
+                      path="/reorder"
+                      element={<ReorderSuggestions />}
                     />
 
                     <Route

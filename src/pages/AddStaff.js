@@ -6,8 +6,8 @@ import { UserPlus, Mail, Lock, User, ShieldAlert, CheckCircle, Store } from "luc
 const THEMES = {
   light: {
     pageBg: "#faf5ee",
-    cardBg: "#ffffff",
-    cardShadow: "0 4px 20px rgba(90, 62, 40, 0.08)",
+    cardBg: "rgba(255, 255, 255, 0.92)",
+    cardShadow: "0 20px 60px rgba(30, 20, 10, 0.35)",
     textPrimary: "#2c2420",
     textSecondary: "#8a7866",
     textMuted: "#b3a494",
@@ -16,7 +16,7 @@ const THEMES = {
     accentSoft: "#f3e3d4",
     accentGradient: "linear-gradient(135deg, #cd853f, #a0522d)",
     inputBg: "#fff",
-    inputBorder: "#efe3d4",
+    inputBorder: "#e6d7c3",
     iconMuted: "#b3a494",
     errorBg: "#f7ece0",
     errorBorder: "#e8d3b8",
@@ -28,8 +28,8 @@ const THEMES = {
   },
   dark: {
     pageBg: "#2b2319",
-    cardBg: "#362c22",
-    cardShadow: "0 4px 20px rgba(0, 0, 0, 0.35)",
+    cardBg: "rgba(30, 24, 17, 0.88)",
+    cardShadow: "0 20px 60px rgba(0, 0, 0, 0.55)",
     textPrimary: "#f2e9df",
     textSecondary: "#a89a8c",
     textMuted: "#8a7c6d",
@@ -37,8 +37,8 @@ const THEMES = {
     accent: "#e08a4f",
     accentSoft: "#3a2c1f",
     accentGradient: "linear-gradient(135deg, #e08a4f, #a0522d)",
-    inputBg: "#3a2f24",
-    inputBorder: "#4a3d2f",
+    inputBg: "rgba(58, 47, 36, 0.9)",
+    inputBorder: "#5a4a38",
     iconMuted: "#8a7c6d",
     errorBg: "#3a2c1f",
     errorBorder: "#4a3d2f",
@@ -49,6 +49,13 @@ const THEMES = {
     disabledBg: "#4a3d2f",
   },
 };
+
+// Full-page background — departmental store aisle, products neatly shelved.
+// Has a guaranteed fallback: if this URL ever fails to load, it swaps to a
+// reliable placeholder instead of showing blank grey.
+const BG_IMAGE =
+  "https://images.pexels.com/photos/264636/pexels-photo-264636.jpeg?auto=compress&cs=tinysrgb&w=1800";
+const BG_IMAGE_FALLBACK = "https://picsum.photos/seed/smartstock-staff/1800/1200";
 
 export default function AddStaff() {
   const [staffName, setStaffName] = useState("");
@@ -79,11 +86,11 @@ export default function AddStaff() {
   }, []);
 
   const t = isDark ? THEMES.dark : THEMES.light;
+  const [bgSrc, setBgSrc] = useState(BG_IMAGE);
 
   const role = localStorage.getItem("role");
-  const adminEmail = localStorage.getItem("userEmail");
+  const adminId = localStorage.getItem("ownerId");
 
-  // Admin oda businesses ah localStorage la irundhu load pண்ணுறோம்
   useEffect(() => {
     try {
       const userData = JSON.parse(localStorage.getItem("userData") || "{}");
@@ -127,6 +134,10 @@ export default function AddStaff() {
     setError("");
     setSuccess("");
 
+    if (!adminId) {
+      setError("Admin session not found. Please log in again.");
+      return;
+    }
     if (!staffName.trim() || !staffEmail.trim() || !staffPassword.trim()) {
       setError("Please fill all fields");
       return;
@@ -152,7 +163,7 @@ export default function AddStaff() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            adminEmail,
+            adminId,
             staffName,
             staffEmail,
             staffPassword,
@@ -180,25 +191,61 @@ export default function AddStaff() {
     }
   };
 
+  // Shared full-page background wrapper (used for both the access-denied
+  // screen and the main form, so the image is consistent everywhere on
+  // this page)
+  const pageWrapperStyle = {
+    minHeight: "100vh",
+    width: "100%",
+    position: "relative",
+    overflow: "hidden",
+  };
+
+  const overlayStyle = {
+    position: "absolute",
+    inset: 0,
+    background: isDark
+      ? "linear-gradient(180deg, rgba(20,15,10,0.6), rgba(20,15,10,0.7))"
+      : "linear-gradient(180deg, rgba(40,28,18,0.22), rgba(40,28,18,0.32))",
+  };
+
   if (role !== "ADMIN") {
     return (
-      <div style={{ background: t.pageBg, minHeight: "100vh", width: "100%", padding: "40px", textAlign: "center" }}>
-        <ShieldAlert size={48} color={t.errorText} style={{ margin: "0 auto 16px" }} />
-        <h2 style={{ fontSize: "20px", fontWeight: 600, color: t.textPrimary }}>
-          Access Denied
-        </h2>
-        <p style={{ color: t.textSecondary, marginTop: "8px" }}>
-          Only Admins can add staff members.
-        </p>
-        <button
-          onClick={() => navigate("/dashboard")}
-          style={{
-            marginTop: "20px", padding: "10px 20px", borderRadius: "8px",
-            background: t.accentGradient, color: "white", border: "none", cursor: "pointer"
-          }}
-        >
-          Back to Dashboard
-        </button>
+      <div style={pageWrapperStyle}>
+        <img
+          src={bgSrc}
+          alt=""
+          onError={() => { if (bgSrc !== BG_IMAGE_FALLBACK) setBgSrc(BG_IMAGE_FALLBACK); }}
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+        />
+        <div style={overlayStyle} />
+        <div style={{
+          position: "relative", minHeight: "100vh", width: "100%",
+          display: "flex", alignItems: "center", justifyContent: "center", padding: "40px"
+        }}>
+          <div style={{
+            background: t.cardBg, backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)",
+            borderRadius: "20px", padding: "40px", textAlign: "center", maxWidth: "380px",
+            boxShadow: t.cardShadow, border: `1px solid ${t.border}`
+          }}>
+            <ShieldAlert size={48} color={t.errorText} style={{ margin: "0 auto 16px" }} />
+            <h2 style={{ fontSize: "20px", fontWeight: 600, color: t.textPrimary }}>
+              Access Denied
+            </h2>
+            <p style={{ color: t.textSecondary, marginTop: "8px" }}>
+              Only Admins can add staff members.
+            </p>
+            <button
+              onClick={() => navigate("/dashboard")}
+              style={{
+                marginTop: "20px", padding: "10px 20px", borderRadius: "8px",
+                background: t.accentGradient, color: "white", border: "none", cursor: "pointer"
+              }}
+            >
+              Back to Dashboard
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -206,167 +253,196 @@ export default function AddStaff() {
   const inputStyle = {
     width: "100%", padding: "10px 12px 10px 38px", borderRadius: "8px",
     border: `1px solid ${t.inputBorder}`, fontSize: "14px", outline: "none",
-    boxSizing: "border-box", background: t.inputBg, color: t.textPrimary
+    boxSizing: "border-box", background: t.inputBg, color: t.textPrimary,
+    transition: "border-color 0.2s, box-shadow 0.2s",
   };
 
   return (
-    <div style={{ background: t.pageBg, minHeight: "100vh", width: "100%", transition: "background 0.3s ease" }}>
-      <div style={{ padding: "32px", maxWidth: "500px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "24px" }}>
+    <div style={pageWrapperStyle}>
+      {/* Full-page background image + darkening overlay so the form
+          always reads clearly regardless of the photo underneath */}
+      <img
+        src={bgSrc}
+        alt=""
+        onError={() => { if (bgSrc !== BG_IMAGE_FALLBACK) setBgSrc(BG_IMAGE_FALLBACK); }}
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+      />
+      <div style={overlayStyle} />
+
+      <div style={{
+        position: "relative", minHeight: "100vh", width: "100%",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        padding: "40px 24px",
+      }}>
+        <div style={{ width: "100%", maxWidth: "460px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "20px" }}>
+            <div style={{
+              width: "48px", height: "48px", borderRadius: "12px",
+              background: "linear-gradient(145deg, #dba877, #8a5a2e)",
+              boxShadow: "0 6px 14px rgba(138,90,46,0.4), inset 0 1px 1px rgba(255,255,255,0.35), inset 0 -2px 3px rgba(0,0,0,0.2)",
+              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+            }}>
+              <UserPlus size={24} color="white" />
+            </div>
+            <div>
+              <h2 style={{ fontSize: "21px", fontWeight: 700, color: "#fff", margin: 0, textShadow: "0 2px 8px rgba(0,0,0,0.35)" }}>
+                Add Staff Member
+              </h2>
+              <p style={{ fontSize: "13px", color: "rgba(255,255,255,0.85)", margin: 0, textShadow: "0 1px 4px rgba(0,0,0,0.3)" }}>
+                Create a staff account and assign a branch
+              </p>
+            </div>
+          </div>
+
+          {/* Glass form card — sits clearly above the background image */}
           <div style={{
-            width: "48px", height: "48px", borderRadius: "12px",
-            background: "linear-gradient(145deg, #dba877, #8a5a2e)",
-            boxShadow: "0 6px 14px rgba(138,90,46,0.4), inset 0 1px 1px rgba(255,255,255,0.35), inset 0 -2px 3px rgba(0,0,0,0.2)",
-            display: "flex", alignItems: "center", justifyContent: "center"
+            background: t.cardBg, backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)",
+            borderRadius: "20px", padding: "30px",
+            boxShadow: t.cardShadow, border: `1px solid ${t.border}`,
           }}>
-            <UserPlus size={24} color="white" />
-          </div>
-          <div>
-            <h2 style={{ fontSize: "20px", fontWeight: 700, color: t.textPrimary, margin: 0 }}>
-              Add Staff Member
-            </h2>
-            <p style={{ fontSize: "13px", color: t.textSecondary, margin: 0 }}>
-              Create a staff account and assign a branch
-            </p>
-          </div>
-        </div>
-
-        <div style={{
-          background: t.cardBg, borderRadius: "16px", padding: "28px",
-          boxShadow: t.cardShadow, border: `1px solid ${t.border}`
-        }}>
-          {/* Staff Name */}
-          <div style={{ marginBottom: "16px" }}>
-            <label style={{ fontSize: "13px", fontWeight: 600, color: t.textSecondary, display: "block", marginBottom: "6px" }}>
-              Full Name
-            </label>
-            <div style={{ position: "relative" }}>
-              <User size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: t.iconMuted }} />
-              <input
-                type="text"
-                placeholder="Enter staff name"
-                value={staffName}
-                onChange={(e) => setStaffName(e.target.value)}
-                style={inputStyle}
-              />
+            {/* Staff Name */}
+            <div style={{ marginBottom: "16px" }}>
+              <label style={{ fontSize: "13px", fontWeight: 600, color: t.textSecondary, display: "block", marginBottom: "6px" }}>
+                Full Name
+              </label>
+              <div style={{ position: "relative" }}>
+                <User size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: t.iconMuted }} />
+                <input
+                  type="text"
+                  placeholder="Enter staff name"
+                  value={staffName}
+                  onChange={(e) => setStaffName(e.target.value)}
+                  style={inputStyle}
+                  onFocus={(e) => { e.target.style.borderColor = t.accent; e.target.style.boxShadow = `0 0 0 3px ${t.accentSoft}`; }}
+                  onBlur={(e) => { e.target.style.borderColor = t.inputBorder; e.target.style.boxShadow = "none"; }}
+                />
+              </div>
             </div>
-          </div>
 
-          {/* Staff Email */}
-          <div style={{ marginBottom: "16px" }}>
-            <label style={{ fontSize: "13px", fontWeight: 600, color: t.textSecondary, display: "block", marginBottom: "6px" }}>
-              Email Address
-            </label>
-            <div style={{ position: "relative" }}>
-              <Mail size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: t.iconMuted }} />
-              <input
-                type="email"
-                placeholder="Enter staff email"
-                value={staffEmail}
-                onChange={(e) => setStaffEmail(e.target.value)}
-                style={inputStyle}
-              />
+            {/* Staff Email */}
+            <div style={{ marginBottom: "16px" }}>
+              <label style={{ fontSize: "13px", fontWeight: 600, color: t.textSecondary, display: "block", marginBottom: "6px" }}>
+                Email Address
+              </label>
+              <div style={{ position: "relative" }}>
+                <Mail size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: t.iconMuted }} />
+                <input
+                  type="email"
+                  placeholder="Enter staff email"
+                  value={staffEmail}
+                  onChange={(e) => setStaffEmail(e.target.value)}
+                  style={inputStyle}
+                  onFocus={(e) => { e.target.style.borderColor = t.accent; e.target.style.boxShadow = `0 0 0 3px ${t.accentSoft}`; }}
+                  onBlur={(e) => { e.target.style.borderColor = t.inputBorder; e.target.style.boxShadow = "none"; }}
+                />
+              </div>
             </div>
-          </div>
 
-          {/* Staff Password */}
-          <div style={{ marginBottom: "16px" }}>
-            <label style={{ fontSize: "13px", fontWeight: 600, color: t.textSecondary, display: "block", marginBottom: "6px" }}>
-              Temporary Password
-            </label>
-            <div style={{ position: "relative" }}>
-              <Lock size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: t.iconMuted }} />
-              <input
-                type="text"
-                placeholder="Set a password for staff"
-                value={staffPassword}
-                onChange={(e) => setStaffPassword(e.target.value)}
-                style={inputStyle}
-              />
+            {/* Staff Password */}
+            <div style={{ marginBottom: "16px" }}>
+              <label style={{ fontSize: "13px", fontWeight: 600, color: t.textSecondary, display: "block", marginBottom: "6px" }}>
+                Temporary Password
+              </label>
+              <div style={{ position: "relative" }}>
+                <Lock size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: t.iconMuted }} />
+                <input
+                  type="text"
+                  placeholder="Set a password for staff"
+                  value={staffPassword}
+                  onChange={(e) => setStaffPassword(e.target.value)}
+                  style={inputStyle}
+                  onFocus={(e) => { e.target.style.borderColor = t.accent; e.target.style.boxShadow = `0 0 0 3px ${t.accentSoft}`; }}
+                  onBlur={(e) => { e.target.style.borderColor = t.inputBorder; e.target.style.boxShadow = "none"; }}
+                />
+              </div>
             </div>
-          </div>
 
-          {/* Business Type */}
-          <div style={{ marginBottom: "16px" }}>
-            <label style={{ fontSize: "13px", fontWeight: 600, color: t.textSecondary, display: "block", marginBottom: "6px" }}>
-              Business Type
-            </label>
-            <div style={{ position: "relative" }}>
-              <Store size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: t.iconMuted }} />
+            {/* Business Type */}
+            <div style={{ marginBottom: "16px" }}>
+              <label style={{ fontSize: "13px", fontWeight: 600, color: t.textSecondary, display: "block", marginBottom: "6px" }}>
+                Business Type
+              </label>
+              <div style={{ position: "relative" }}>
+                <Store size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: t.iconMuted }} />
+                <select
+                  value={selectedBusinessType}
+                  onChange={(e) => handleBusinessTypeChange(e.target.value)}
+                  style={{ ...inputStyle, cursor: "pointer" }}
+                >
+                  {businesses.length === 0 ? (
+                    <option value="">No businesses found</option>
+                  ) : (
+                    businesses.map((biz) => (
+                      <option key={biz.typeId} value={biz.typeId}>
+                        {biz.typeId}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            </div>
+
+            {/* Branch */}
+            <div style={{ marginBottom: "22px" }}>
+              <label style={{ fontSize: "13px", fontWeight: 600, color: t.textSecondary, display: "block", marginBottom: "6px" }}>
+                Branch
+              </label>
               <select
-                value={selectedBusinessType}
-                onChange={(e) => handleBusinessTypeChange(e.target.value)}
-                style={{ ...inputStyle, cursor: "pointer" }}
+                value={selectedBranch}
+                onChange={(e) => setSelectedBranch(e.target.value)}
+                style={{
+                  width: "100%", padding: "10px 12px", borderRadius: "8px",
+                  border: `1px solid ${t.inputBorder}`, fontSize: "14px", outline: "none",
+                  boxSizing: "border-box", background: t.inputBg, color: t.textPrimary, cursor: "pointer"
+                }}
               >
-                {businesses.length === 0 ? (
-                  <option value="">No businesses found</option>
+                {currentBranches.length === 0 ? (
+                  <option value="">No branches found</option>
                 ) : (
-                  businesses.map((biz) => (
-                    <option key={biz.typeId} value={biz.typeId}>
-                      {biz.typeId}
+                  currentBranches.map((branch, idx) => (
+                    <option key={idx} value={branch.name}>
+                      {branch.name} {branch.city ? `— ${branch.city}` : ""}
                     </option>
                   ))
                 )}
               </select>
             </div>
-          </div>
 
-          {/* Branch */}
-          <div style={{ marginBottom: "20px" }}>
-            <label style={{ fontSize: "13px", fontWeight: 600, color: t.textSecondary, display: "block", marginBottom: "6px" }}>
-              Branch
-            </label>
-            <select
-              value={selectedBranch}
-              onChange={(e) => setSelectedBranch(e.target.value)}
+            {error && (
+              <div style={{
+                background: t.errorBg, border: `1px solid ${t.errorBorder}`, borderRadius: "8px",
+                padding: "10px 12px", marginBottom: "16px"
+              }}>
+                <p style={{ fontSize: "13px", color: t.errorText, margin: 0 }}>{error}</p>
+              </div>
+            )}
+
+            {success && (
+              <div style={{
+                background: t.successBg, border: `1px solid ${t.successBorder}`, borderRadius: "8px",
+                padding: "10px 12px", marginBottom: "16px", display: "flex", alignItems: "center", gap: "8px"
+              }}>
+                <CheckCircle size={16} color={t.successText} />
+                <p style={{ fontSize: "13px", color: t.successText, margin: 0 }}>{success}</p>
+              </div>
+            )}
+
+            <button
+              onClick={handleAddStaff}
+              disabled={loading}
               style={{
-                width: "100%", padding: "10px 12px", borderRadius: "8px",
-                border: `1px solid ${t.inputBorder}`, fontSize: "14px", outline: "none",
-                boxSizing: "border-box", background: t.inputBg, color: t.textPrimary, cursor: "pointer"
+                width: "100%", padding: "13px", borderRadius: "10px", border: "none",
+                background: loading ? t.disabledBg : t.accentGradient,
+                color: "white", fontWeight: 600, fontSize: "14px", cursor: loading ? "not-allowed" : "pointer",
+                boxShadow: loading ? "none" : "0 8px 20px rgba(160,82,45,0.35)",
+                transition: "transform 0.15s, box-shadow 0.15s",
               }}
+              onMouseDown={(e) => { if (!loading) e.currentTarget.style.transform = "scale(0.98)"; }}
+              onMouseUp={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
             >
-              {currentBranches.length === 0 ? (
-                <option value="">No branches found</option>
-              ) : (
-                currentBranches.map((branch, idx) => (
-                  <option key={idx} value={branch.name}>
-                    {branch.name} {branch.city ? `— ${branch.city}` : ""}
-                  </option>
-                ))
-              )}
-            </select>
+              {loading ? "Creating..." : "Create Staff Account"}
+            </button>
           </div>
-
-          {error && (
-            <div style={{
-              background: t.errorBg, border: `1px solid ${t.errorBorder}`, borderRadius: "8px",
-              padding: "10px 12px", marginBottom: "16px"
-            }}>
-              <p style={{ fontSize: "13px", color: t.errorText, margin: 0 }}>{error}</p>
-            </div>
-          )}
-
-          {success && (
-            <div style={{
-              background: t.successBg, border: `1px solid ${t.successBorder}`, borderRadius: "8px",
-              padding: "10px 12px", marginBottom: "16px", display: "flex", alignItems: "center", gap: "8px"
-            }}>
-              <CheckCircle size={16} color={t.successText} />
-              <p style={{ fontSize: "13px", color: t.successText, margin: 0 }}>{success}</p>
-            </div>
-          )}
-
-          <button
-            onClick={handleAddStaff}
-            disabled={loading}
-            style={{
-              width: "100%", padding: "12px", borderRadius: "8px", border: "none",
-              background: loading ? t.disabledBg : t.accentGradient,
-              color: "white", fontWeight: 600, fontSize: "14px", cursor: loading ? "not-allowed" : "pointer"
-            }}
-          >
-            {loading ? "Creating..." : "Create Staff Account"}
-          </button>
         </div>
       </div>
     </div>
