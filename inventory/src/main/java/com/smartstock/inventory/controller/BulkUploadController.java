@@ -3,9 +3,10 @@ package com.smartstock.inventory.controller;
 import com.smartstock.inventory.entity.Category;
 import com.smartstock.inventory.entity.Product;
 import com.smartstock.inventory.entity.Supplier;
-import com.smartstock.inventory.repository.CategoryRepository;
 import com.smartstock.inventory.repository.ProductRepository;
 import com.smartstock.inventory.repository.SupplierRepository;
+import com.smartstock.inventory.service.CategoryMatcherService;
+import com.smartstock.inventory.service.GeminiColumnMapperService;
 import org.apache.poi.ss.usermodel.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -25,10 +26,21 @@ public class BulkUploadController {
     private ProductRepository productRepository;
 
     @Autowired
-    private CategoryRepository categoryRepository;
-
-    @Autowired
     private SupplierRepository supplierRepository;
+
+    // 🔑 NEW: AI-based column mapper — user எந்த column order/name கொடுத்தாலும் detect pண்ணும்
+    @Autowired
+    private GeminiColumnMapperService geminiColumnMapperService;
+
+    // 🔑 NEW: category fuzzy-match + auto-create — CategoryRepository idha மூலமா அணுகுறோம்
+    @Autowired
+    private CategoryMatcherService categoryMatcherService;
+
+    // Fixed fallback order — Gemini mapping fail aana idha use pண்றோம் (old behaviour)
+    private static final List<String> DEFAULT_ORDER = List.of(
+            "productName", "description", "price", "currentStock",
+            "reorderLevel", "businessType", "categoryName", "supplierName", "branchName"
+    );
 
     @PostMapping("/bulk-upload")
     public ResponseEntity<?> bulkUpload(
@@ -59,28 +71,43 @@ public class BulkUploadController {
                 return ResponseEntity.badRequest().body(Map.of("message", "File has no data rows"));
             }
 
-            // First row = headers, ignore panniduvom.
-            // Expected column order:
-            // productName, description, price, currentStock, reorderLevel, businessType, categoryName, supplierName, branchName
+            String[] headerRow = rows.get(0);
+
+            // 🔑 Gemini-கிட்ட header row-a அனுப்பி, ஒவ்வொரு column எந்த field-ஆ irukku nu kேட்குறோம்.
+            // Fail aana DEFAULT_ORDER-ku fallback pண்றோம்.
+            List<String> columnMapping = geminiColumnMapperService.mapColumns(headerRow);
+            boolean usingAiMapping = columnMapping != null;
+            if (!usingAiMapping) {
+                columnMapping = buildFallbackMapping(headerRow.length);
+            }
+
+            Map<String, Integer> fieldIndex = new HashMap<>();
+            for (int i = 0; i < columnMapping.size(); i++) {
+                String field = columnMapping.get(i);
+                if (!"ignore".equals(field)) {
+                    fieldIndex.putIfAbsent(field, i);
+                }
+            }
+
             for (int i = 1; i < rows.size(); i++) {
                 String[] row = rows.get(i);
                 totalRows++;
-                int excelRowNum = i + 1; // human-readable row number (header = row 1)
+                int excelRowNum = i + 1;
 
                 try {
-                    if (row.length < 3 || isBlank(row[0])) {
+                    String productName = getVal(row, fieldIndex.get("productName"));
+                    if (isBlank(productName)) {
                         errors.add(Map.of("row", excelRowNum, "reason", "Product name is missing"));
                         continue;
                     }
+                    productName = productName.trim();
 
-                    String productName = row[0].trim();
-                    String description = row.length > 1 ? safe(row[1]) : "";
+                    String description = safe(getVal(row, fieldIndex.get("description")));
 
+                    String priceRaw = getVal(row, fieldIndex.get("price"));
                     BigDecimal price;
                     try {
-                        price = row.length > 2 && !isBlank(row[2])
-                                ? new BigDecimal(row[2].trim())
-                                : BigDecimal.ZERO;
+                        price = !isBlank(priceRaw) ? new BigDecimal(priceRaw.trim()) : BigDecimal.ZERO;
                     } catch (NumberFormatException nfe) {
                         errors.add(Map.of("row", excelRowNum, "reason", "Invalid price value"));
                         continue;
@@ -91,26 +118,28 @@ public class BulkUploadController {
                         continue;
                     }
 
-                    int currentStock = row.length > 3 && !isBlank(row[3]) ? (int) Double.parseDouble(row[3].trim()) : 0;
-                    int reorderLevel = row.length > 4 && !isBlank(row[4]) ? (int) Double.parseDouble(row[4].trim()) : 0;
-                    String businessType = row.length > 5 && !isBlank(row[5]) ? row[5].trim().toLowerCase() : "supermarket";
-                    String categoryName = row.length > 6 ? safe(row[6]) : "";
-                    String supplierName = row.length > 7 ? safe(row[7]) : "";
-                    String branchName = row.length > 8 ? safe(row[8]) : "";
+                    String stockRaw = getVal(row, fieldIndex.get("currentStock"));
+                    String reorderRaw = getVal(row, fieldIndex.get("reorderLevel"));
+                    int currentStock = !isBlank(stockRaw) ? (int) Double.parseDouble(stockRaw.trim()) : 0;
+                    int reorderLevel = !isBlank(reorderRaw) ? (int) Double.parseDouble(reorderRaw.trim()) : 0;
 
+                    String businessTypeRaw = getVal(row, fieldIndex.get("businessType"));
+                    String businessType = !isBlank(businessTypeRaw) ? businessTypeRaw.trim().toLowerCase() : "supermarket";
+
+                    String categoryName = safe(getVal(row, fieldIndex.get("categoryName")));
+                    String supplierName = safe(getVal(row, fieldIndex.get("supplierName")));
+                    String branchName = safe(getVal(row, fieldIndex.get("branchName")));
+
+                    // 🔑 CHANGED: exact match இல்லாம போனா skip பண்ணாம — fuzzy match
+                    // பண்ணி closest category-ku assign பண்ணுறோம், இல்லன்னா auto-create.
                     Category category = null;
                     if (!categoryName.isEmpty()) {
-                        category = categoryRepository.findByCategoryNameIgnoreCase(categoryName).orElse(null);
-                        if (category == null) {
-                            errors.add(Map.of("row", excelRowNum, "reason", "Category not found: " + categoryName));
-                            continue;
-                        }
+                        category = categoryMatcherService.resolveCategory(categoryName, businessType);
                     }
 
                     Supplier supplier = null;
                     if (!supplierName.isEmpty()) {
                         supplier = supplierRepository.findBySupplierNameIgnoreCase(supplierName).orElse(null);
-                        // supplier not found ஆனா error illa, null ஆ save pண்ணலாம்
                     }
 
                     Product product = new Product();
@@ -137,17 +166,32 @@ public class BulkUploadController {
                 }
             }
 
+            Map<String, Object> response = new HashMap<>();
+            response.put("totalRows", totalRows);
+            response.put("successCount", successCount);
+            response.put("failedCount", errors.size());
+            response.put("errors", errors);
+            response.put("aiMappingUsed", usingAiMapping);
+            response.put("detectedColumns", fieldIndex);
+
+            return ResponseEntity.ok(response);
+
         } catch (Exception e) {
             return ResponseEntity.status(500).body(Map.of("message", "Failed to process file: " + e.getMessage()));
         }
+    }
 
-        Map<String, Object> response = new HashMap<>();
-        response.put("totalRows", totalRows);
-        response.put("successCount", successCount);
-        response.put("failedCount", errors.size());
-        response.put("errors", errors);
+    private String getVal(String[] row, Integer idx) {
+        if (idx == null || idx >= row.length) return "";
+        return row[idx] == null ? "" : row[idx];
+    }
 
-        return ResponseEntity.ok(response);
+    private List<String> buildFallbackMapping(int columnCount) {
+        List<String> mapping = new ArrayList<>();
+        for (int i = 0; i < columnCount; i++) {
+            mapping.add(i < DEFAULT_ORDER.size() ? DEFAULT_ORDER.get(i) : "ignore");
+        }
+        return mapping;
     }
 
     private List<String[]> readExcel(InputStream is) throws Exception {

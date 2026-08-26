@@ -41,6 +41,11 @@ public class Product {
     @Column(name = "expiry_date")
     private LocalDate expiryDate;
 
+    // 🔑 New — product rating (0.0 to 5.0). Null-safe everywhere it's used;
+    // treat null as "not yet rated" in the UI, and default to 3.0 for AI scoring.
+    @Column(name = "rating")
+    private Double rating;
+
     @ManyToOne
     @JoinColumn(name = "category_id")
     private Category category;
@@ -86,6 +91,9 @@ public class Product {
 
     public LocalDate getExpiryDate() { return expiryDate; }
     public void setExpiryDate(LocalDate expiryDate) { this.expiryDate = expiryDate; }
+
+    public Double getRating() { return rating; }
+    public void setRating(Double rating) { this.rating = rating; }
 
     public Category getCategory() { return category; }
     public void setCategory(Category category) { this.category = category; }

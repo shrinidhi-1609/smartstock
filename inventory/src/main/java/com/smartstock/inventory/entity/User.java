@@ -23,6 +23,11 @@ public class User {
 
     private String otp;
 
+    // 🔑 NEW: email verification gate — registration is only "complete"
+    // once the user verifies the OTP sent to their email. Defaults to
+    // false so existing/new rows start unverified until proven otherwise.
+    private Boolean isVerified = false;
+
     // ADMIN or STAFF
     private String role;
 
@@ -97,6 +102,14 @@ public class User {
 
     public void setOtp(String otp) {
         this.otp = otp;
+    }
+
+    public Boolean getIsVerified() {
+        return isVerified;
+    }
+
+    public void setIsVerified(Boolean isVerified) {
+        this.isVerified = isVerified;
     }
 
     public String getRole() {

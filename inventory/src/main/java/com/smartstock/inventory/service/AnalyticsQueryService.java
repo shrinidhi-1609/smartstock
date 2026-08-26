@@ -48,7 +48,7 @@ public class AnalyticsQueryService {
 
         // ── Top selling products (by quantity sold, all-time) ──
         try {
-            List<Object[]> topSelling = saleRepository.findTopSellingProductsByOwner(ownerId);
+        	List<Object[]> topSelling = saleRepository.findTopSellingProductsByOwnerAndBusinessType(ownerId, businessType);
             sb.append("\nTOP SELLING PRODUCTS (by units sold, all-time, highest first):\n");
             if (topSelling.isEmpty()) {
                 sb.append("No sales recorded yet.\n");

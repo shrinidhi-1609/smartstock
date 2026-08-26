@@ -3,6 +3,7 @@ package com.smartstock.inventory.controller;
 import com.smartstock.inventory.entity.User;
 import com.smartstock.inventory.repository.UserRepository;
 import com.smartstock.inventory.service.EmailService;
+import com.smartstock.inventory.service.SmsService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
@@ -29,13 +30,21 @@ public class AuthController {
     @Autowired
     private EmailService emailService;
 
+    @Autowired
+    private SmsService smsService;
+
     @Value("${app.master-admin-email:}")
     private String masterAdminEmail;
 
     // ── REGISTER ─────────────────────────────────────────────────
-    // 🔑 CHANGED: email ippo optional. OTP இங்க generate pண்ணாம், neradiya
-    // save pண்ணிடுவோம் — login page-la already Phone+OTP gate irukku,
-    // adhே use pண்ணி verify aagும். Idhை double-verification தவிர்க்கறோம்.
+    // 🔑 CHANGED: email ippo OPTIONAL. Phone number mattum mandatory.
+    // Email kudutha, OTP anுப்பி isVerified=false-ஆ save pண்ணி verify
+    // pண்ண sொல்றோம். Email illama register pண்ணினா, OTP step skip pண்ணி
+    // directly isVerified=true-ஆ save pண்றோம் (verify pண்ண vேறே vazhi illa
+    // since email illa).
+    // 🔑 NEW FIX: role ippo explicit ah "ADMIN" set pண்றோம் — idhу illama
+    // DB-la role = NULL ah save aagி, addStaff() la "Access denied" wrong
+    // ah varum bug irundhுchу.
     @PostMapping("/register")
     public ResponseEntity<String> register(@RequestBody User user) {
 
@@ -47,23 +56,113 @@ public class AuthController {
             return ResponseEntity.badRequest().body("Phone number already registered!");
         }
 
-        if (user.getEmail() != null && !user.getEmail().trim().isEmpty()
-                && userRepository.findByEmail(user.getEmail().trim()).isPresent()) {
-            return ResponseEntity.badRequest().body("Email already registered!");
+        // 🔑 NEW FIX: self-registration mூlam vandhு user எப்போதுமே ADMIN
+        // (staff accounts idhு vazhi create aagாthு, adhுக்கு add-staff
+        // endpoint venaam vечுkalam, adhு already role="STAFF" set pண்றுthு).
+        if (user.getRole() == null || user.getRole().trim().isEmpty()) {
+            user.setRole("ADMIN");
         }
 
-        // Empty string email na null ah normalize pண்ணுங்க (unique constraint issues தவிர்க்க)
-        if (user.getEmail() != null && user.getEmail().trim().isEmpty()) {
+        boolean hasEmail = user.getEmail() != null && !user.getEmail().trim().isEmpty();
+
+        if (hasEmail) {
+            user.setEmail(user.getEmail().trim());
+            if (userRepository.findByEmail(user.getEmail()).isPresent()) {
+                return ResponseEntity.badRequest().body("Email already registered!");
+            }
+        } else {
+            // empty string DB-ku null-ஆ save pண்றோம் (unique constraint issue வராம)
             user.setEmail(null);
         }
 
-        user.setOtp(null); // registration-la OTP தேவை இல்லை, login-la generate aagும்
+        if (hasEmail) {
+            String otp = String.valueOf(100000 + new Random().nextInt(900000));
+            user.setOtp(otp);
+            user.setIsVerified(false);
+            userRepository.save(user);
+
+            try {
+                emailService.sendOtp(user.getEmail(), otp);
+            } catch (Exception e) {
+                System.err.println("Failed to send registration OTP email: " + e.getMessage());
+                return ResponseEntity.status(500).body("Registration saved but failed to send OTP email. Please try Resend OTP.");
+            }
+
+            return ResponseEntity.ok("Registration successful. OTP sent to your email — please verify to continue.");
+        } else {
+            user.setOtp(null);
+            user.setIsVerified(true);
+            userRepository.save(user);
+
+            return ResponseEntity.ok("Registration successful.");
+        }
+    }
+
+    // ── VERIFY REGISTRATION OTP (Step 2: completes registration) ───
+    @PostMapping("/verify-registration-otp")
+    public ResponseEntity<?> verifyRegistrationOtp(@RequestBody Map<String, String> body) {
+        String email = body.get("email");
+        String otp   = body.get("otp");
+
+        if (email == null || otp == null) {
+            return ResponseEntity.badRequest().body("Email and OTP are required");
+        }
+
+        Optional<User> userOpt = userRepository.findByEmail(email.trim());
+        if (userOpt.isEmpty()) {
+            return ResponseEntity.status(404).body("Account not found");
+        }
+
+        User user = userOpt.get();
+
+        if (user.getOtp() == null || !user.getOtp().equals(otp.trim())) {
+            return ResponseEntity.badRequest().body("Invalid or expired OTP");
+        }
+
+        user.setOtp(null);
+        user.setIsVerified(true);
         userRepository.save(user);
 
-        return ResponseEntity.ok("Registration successful");
+        return ResponseEntity.ok("Email verified successfully. You can now log in.");
+    }
+
+    // ── RESEND REGISTRATION OTP ──────────────────────────────────
+    @PostMapping("/resend-registration-otp")
+    public ResponseEntity<String> resendRegistrationOtp(@RequestBody Map<String, String> body) {
+        String email = body.get("email");
+
+        if (email == null || email.trim().isEmpty()) {
+            return ResponseEntity.badRequest().body("Email is required");
+        }
+
+        Optional<User> userOpt = userRepository.findByEmail(email.trim());
+        if (userOpt.isEmpty()) {
+            return ResponseEntity.status(404).body("Account not found");
+        }
+
+        User user = userOpt.get();
+
+        if (Boolean.TRUE.equals(user.getIsVerified())) {
+            return ResponseEntity.badRequest().body("This account is already verified");
+        }
+
+        String otp = String.valueOf(100000 + new Random().nextInt(900000));
+        user.setOtp(otp);
+        userRepository.save(user);
+
+        try {
+            emailService.sendOtp(user.getEmail(), otp);
+        } catch (Exception e) {
+            System.err.println("Failed to resend OTP email: " + e.getMessage());
+            return ResponseEntity.status(500).body("Failed to resend OTP. Please try again.");
+        }
+
+        return ResponseEntity.ok("OTP resent to your email");
     }
 
     // ── LOGIN (email/password — Staff continues to use this) ──────
+    // 🔑 CHANGED: unverified accounts login pண்ண muடியாது — email verify
+    // pண்ணும் varைக்கும் block aagும்.
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody Map<String, String> body) {
         String email    = body.get("email");
@@ -83,6 +182,14 @@ public class AuthController {
 
         if (!password.equals(user.getPassword())) {
             return ResponseEntity.ok(Map.of("message", "Incorrect password. Please try again."));
+        }
+
+        if (!Boolean.TRUE.equals(user.getIsVerified())) {
+            return ResponseEntity.ok(Map.of(
+                "message", "Please verify your email before logging in.",
+                "needsVerification", "true",
+                "email", user.getEmail()
+            ));
         }
 
         Map<String, Object> response = new HashMap<>();
@@ -231,28 +338,47 @@ public class AuthController {
     }
 
     // ── ADD STAFF ────────────────────────────────────────────────
+    // 🔑 CHANGED: staff accounts admin-ஆல் create pண்ணப்படுவதால், idha
+    // trusted-ஆ treat pண்ணி isVerified=true-ஆவே save pண்றோம் (extra OTP
+    // step staff-ku தேவை இல்லை).
+    // 🔑 NEW FIX: role check ippo null-ah "legacy admin" ah treat pண்ணுthு —
+    // ("Access denied" bug: paழya accounts la role never set pண்ணப்படாதது
+    // мூlam DB-la role=NULL irundhுchу, adhுனாலе real admins கூட block
+    // aaguthu munnadi).
     @PostMapping("/add-staff")
     public ResponseEntity<String> addStaff(@RequestBody Map<String, String> body) {
-        String adminEmail          = body.get("adminEmail");
-        String staffName           = body.get("staffName");
-        String staffEmail          = body.get("staffEmail");
-        String staffPassword       = body.get("staffPassword");
-        String assignedBusinessType = body.get("assignedBusinessType");
-        String assignedBranchName   = body.get("assignedBranchName");
+        String adminId               = body.get("adminId");
+        String staffName             = body.get("staffName");
+        String staffEmail            = body.get("staffEmail");
+        String staffPassword         = body.get("staffPassword");
+        String assignedBusinessType  = body.get("assignedBusinessType");
+        String assignedBranchName    = body.get("assignedBranchName");
 
-        if (adminEmail == null || staffName == null
+        if (adminId == null || staffName == null
                 || staffEmail == null || staffPassword == null
                 || assignedBusinessType == null || assignedBranchName == null) {
             return ResponseEntity.badRequest().body("All fields are required, including branch assignment");
         }
 
-        Optional<User> adminOpt = userRepository.findByEmail(adminEmail.trim());
+        // 🔑 CHANGED: admin ippo ID vechu find pண்றோம் (email vечு illa) —
+        // admin phone-only ah register pண்ணி இருந்தா email null ah irukும்.
+        Long adminIdLong;
+        try {
+            adminIdLong = Long.parseLong(adminId.trim());
+        } catch (NumberFormatException nfe) {
+            return ResponseEntity.badRequest().body("Invalid admin ID");
+        }
+
+        Optional<User> adminOpt = userRepository.findById(adminIdLong);
         if (adminOpt.isEmpty()) {
             return ResponseEntity.status(404).body("Admin account not found");
         }
         User admin = adminOpt.get();
 
-        if (!"ADMIN".equals(admin.getRole())) {
+        // 🔑 NEW FIX: role == null ah irundha (legacy account, register()
+        // paழya version-la role never set pண்ணப்படாதது), adha admin ah
+        // assume pண்றோம். role explicit ah "STAFF" ah irundha mattum block.
+        if (admin.getRole() != null && !"ADMIN".equals(admin.getRole())) {
             return ResponseEntity.status(403).body("Access denied: Only admins can add staff");
         }
 
@@ -265,6 +391,7 @@ public class AuthController {
         staff.setEmail(staffEmail.trim());
         staff.setPassword(staffPassword);
         staff.setRole("STAFF");
+        staff.setIsVerified(true);
         staff.setBusinessType(admin.getBusinessType());
         staff.setCompanyName(admin.getCompanyName());
         staff.setCity(admin.getCity());
@@ -302,15 +429,18 @@ public class AuthController {
         user.setOtp(otp);
         userRepository.save(user);
 
+        boolean smsSent = smsService.sendOtp(phone.trim(), otp);
+
         System.out.println("========================================");
-        System.out.println("DEMO OTP for " + phone + " : " + otp);
+        System.out.println("OTP for " + phone + " : " + otp + " | SMS sent: " + smsSent);
         System.out.println("========================================");
 
-        // 🔑 DEMO MODE: OTP-ஐயும் response-ல திருப்பி அனுப்புறோம்
-        // production-ல idha remove pண்ணி real SMS integrate pண்ணணும்
         Map<String, String> response = new HashMap<>();
-        response.put("message", "OTP sent");
-        response.put("demoOtp", otp);
+        response.put("message", smsSent ? "OTP sent to your phone" : "OTP generated (SMS failed — check server logs)");
+        // fallback: SMS fail aana kooda demo mode-ah screen-la kaamikka, idha vechukalam
+        if (!smsSent) {
+            response.put("demoOtp", otp);
+        }
         return ResponseEntity.ok(response);
     }
 
