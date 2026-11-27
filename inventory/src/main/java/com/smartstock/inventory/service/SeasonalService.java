@@ -20,10 +20,18 @@ public class SeasonalService {
     private GeminiService geminiService;
 
     // Simple hardcoded festival calendar (month-day, name, relevant keywords)
+    // 🔑 NEW: added Onam and Navratri/Dussehra (Pooja) — they were missing
+    // before, so the calendar jumped straight from Independence Day to
+    // Diwali, skipping the festivals that actually fall in between.
+    // Note: Onam and Navratri dates shift a little year to year (lunar/
+    // regional calendars) — these are approximate fixed dates; update them
+    // each year if you want exact accuracy.
     private static final List<Object[]> FESTIVALS = List.of(
             new Object[]{1, 14, "Pongal", List.of("sweet", "rice", "sugarcane", "clothing", "kitchen")},
             new Object[]{3, 1, "Holi", List.of("color", "sweet", "snack")},
             new Object[]{8, 15, "Independence Day", List.of("flag", "decoration", "snack")},
+            new Object[]{9, 5, "Onam", List.of("sweet", "banana", "kitchen", "clothing", "flower", "rice")},
+            new Object[]{10, 2, "Navratri/Dussehra (Pooja)", List.of("sweet", "pooja", "gift", "clothing", "decoration", "flower")},
             new Object[]{10, 20, "Diwali", List.of("sweet", "light", "electronics", "clothing", "gift")},
             new Object[]{12, 25, "Christmas", List.of("cake", "gift", "decoration", "sweet")}
     );

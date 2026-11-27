@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "products")
 public class Product {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "product_id")
@@ -16,7 +17,6 @@ public class Product {
     @Column(name = "product_name", nullable = false)
     private String productName;
 
-  
     @Column(columnDefinition = "TEXT")
     private String description;
 
@@ -67,6 +67,11 @@ public class Product {
 
     public String getProductName() { return productName; }
     public void setProductName(String productName) { this.productName = productName; }
+
+    // 🔑 NEW: alias for getProductName(), added because ReportGenerationService
+    // calls product.getName(). Kept as a thin wrapper so productName stays the
+    // single source of truth — no duplicate field, no risk of the two going out of sync.
+    public String getName() { return productName; }
 
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }

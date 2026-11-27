@@ -4,15 +4,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.smartstock.inventory.dto.ChartDataDTO;
 import com.smartstock.inventory.dto.ReportResponse;
-import com.smartstock.inventory.model.Sale;
+import com.smartstock.inventory.entity.Sale;
 import com.smartstock.inventory.repository.SaleRepository;
-import com.itextpdf.text.pdf.PdfPCell;
-import com.itextpdf.text.pdf.PdfPTable;
-import com.itextpdf.text.pdf.PdfWriter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
+import java.io.PrintWriter;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -37,14 +35,25 @@ public class ReportGenerationService {
      * Parses natural language queries like:
      * - "என்ன விற்றேன் கடைசி மாசம் PDF-ல?" → {format: "pdf", timeframe: "month", reportType: "sales"}
      * - "இந்த வாரத்த சார்ட் காட்டு" → {format: "chart", timeframe: "week", reportType: "sales"}
+     *
+     * Note: "pdf" format now generates a CSV file instead (openable in Excel).
+     * True PDF generation was removed because it needed an extra library
+     * (iText/OpenPDF) that wasn't reliably available on the classpath.
+     *
+     * 🔧 FIX: added businessType param. Previously reports only scoped
+     * data by ownerId, so an owner with multiple businesses (e.g.
+     * supermarket + pharmacy under one account) always got supermarket
+     * data back regardless of which business the report was requested
+     * for. businessType now comes from the frontend (the logged-in
+     * user's active business context) and is threaded through to the DB query.
      */
-    public ReportResponse generateReport(String userQuery, String ownerId) {
+    public ReportResponse generateReport(String userQuery, String ownerId, String businessType) {
         try {
             // Step 1: Detect intent using Gemini
             ReportIntent intent = detectIntent(userQuery);
             
-            // Step 2: Fetch data based on timeframe
-            List<Sale> salesData = fetchSalesData(intent.timeframe, ownerId);
+            // Step 2: Fetch data based on timeframe (scoped to this business type)
+            List<Sale> salesData = fetchSalesData(intent.timeframe, ownerId, businessType);
             
             if (salesData.isEmpty()) {
                 return new ReportResponse(
@@ -55,14 +64,14 @@ public class ReportGenerationService {
                 );
             }
 
-            // Step 3: Generate chart/PDF based on format
+            // Step 3: Generate CSV/chart based on format
             if ("pdf".equalsIgnoreCase(intent.format)) {
-                byte[] pdfBytes = generatePDF(salesData, intent);
+                byte[] csvBytes = generateCSV(salesData, intent);
                 return new ReportResponse(
                     "success",
-                    "PDF generated successfully",
+                    "Report generated successfully (CSV)",
                     null,
-                    pdfBytes
+                    csvBytes
                 );
             } else {
                 ChartDataDTO chartData = generateChartData(salesData, intent);
@@ -128,29 +137,39 @@ public class ReportGenerationService {
 
     // ==================== DATA FETCHING ====================
 
-    private List<Sale> fetchSalesData(String timeframe, String ownerId) {
-        LocalDateTime now = LocalDateTime.now();
+    private List<Sale> fetchSalesData(String timeframe, String ownerId, String businessType) {
+        Long ownerIdLong = Long.parseLong(ownerId);
+
+        // 🔑 Use the latest sale date FOR THIS BUSINESS TYPE as "today" instead
+        // of the real current date. Demo/seed data is often months in the
+        // past (or future), so anchoring to LocalDateTime.now() made "this
+        // month"/"last week" return zero rows even though data exists.
+        // Falls back to the real current time only if this owner+businessType
+        // combo has no sales at all yet.
+        LocalDateTime referenceNow = saleRepository.findLatestSaleDateForOwner(ownerIdLong, businessType);
+        if (referenceNow == null) {
+            referenceNow = LocalDateTime.now();
+        }
+
         LocalDateTime startDate;
 
         switch (timeframe.toLowerCase()) {
             case "week":
-                startDate = now.minusWeeks(1);
+                startDate = referenceNow.minusWeeks(1);
                 break;
             case "3months":
-                startDate = now.minusMonths(3);
+                startDate = referenceNow.minusMonths(3);
                 break;
             case "6months":
-                startDate = now.minusMonths(6);
+                startDate = referenceNow.minusMonths(6);
                 break;
             case "month":
             default:
-                startDate = now.minusMonths(1);
+                startDate = referenceNow.minusMonths(1);
                 break;
         }
 
-        // ⚠️ Make sure SaleRepository has this method:
-        // List<Sale> findSalesForReport(String ownerId, LocalDateTime startDate, LocalDateTime endDate);
-        return saleRepository.findSalesForReport(ownerId, startDate, now);
+        return saleRepository.findSalesForReport(ownerIdLong, businessType, startDate, referenceNow);
     }
 
     // ==================== CHART DATA GENERATION ====================
@@ -187,10 +206,10 @@ public class ReportGenerationService {
                 .mapToInt(Sale::getQuantitySold)
                 .sum());
             summary.put("transactionCount", sales.size());
-            summary.put("averageTransactionValue", (double) sales.stream()
+            summary.put("averageTransactionValue", sales.stream()
                 .map(Sale::getSalePrice)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .divide(BigDecimal.valueOf(Math.max(sales.size(), 1)))
+                .divide(BigDecimal.valueOf(Math.max(sales.size(), 1)), 2, java.math.RoundingMode.HALF_UP)
                 .doubleValue());
 
             chartData.setSummary(summary);
@@ -208,96 +227,65 @@ public class ReportGenerationService {
         return dataset;
     }
 
-    // ==================== PDF GENERATION ====================
+    // ==================== CSV GENERATION (replaces PDF) ====================
 
-    private byte[] generatePDF(List<Sale> sales, ReportIntent intent) throws DocumentException {
+    /**
+     * Generates a CSV report — opens directly in Excel/Sheets.
+     * Replaces the old iText-based PDF generator, which required an
+     * extra dependency (iText/OpenPDF) that kept causing
+     * NoClassDefFoundError: PdfPTable at startup.
+     */
+    private byte[] generateCSV(List<Sale> sales, ReportIntent intent) {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        Document document = new Document(PageSize.A4, 36, 36, 36, 36);
-        PdfWriter.getInstance(document, baos);
+        PrintWriter writer = new PrintWriter(baos);
 
-        document.open();
+        // Title / meta info
+        writer.println("Sales Report");
+        writer.println("Generated: " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd-MMM-yyyy HH:mm")));
+        writer.println("Timeframe: " + intent.timeframe + " | Type: " + intent.reportType);
+        writer.println();
 
-        // Title
-        Font titleFont = new Font(Font.FontFamily.HELVETICA, 20, Font.BOLD);
-        Paragraph title = new Paragraph("Sales Report", titleFont);
-        title.setAlignment(Element.ALIGN_CENTER);
-        document.add(title);
-
-        // Meta info
-        Font metaFont = new Font(Font.FontFamily.HELVETICA, 10, Font.ITALIC);
-        Paragraph meta = new Paragraph(
-            "Generated: " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd-MMM-yyyy HH:mm")) +
-            " | Timeframe: " + intent.timeframe +
-            " | Type: " + intent.reportType,
-            metaFont
-        );
-        meta.setAlignment(Element.ALIGN_CENTER);
-        document.add(meta);
-        document.add(new Paragraph("\n"));
-
-        // Summary Table
-        PdfPTable summaryTable = new PdfPTable(4);
-        summaryTable.setWidthPercentage(100);
-        summaryTable.setSpacingBefore(10f);
-
-        addHeaderCell(summaryTable, "Total Sales");
-        addHeaderCell(summaryTable, "Total Qty");
-        addHeaderCell(summaryTable, "Transactions");
-        addHeaderCell(summaryTable, "Avg/Transaction");
-
+        // Summary row
         BigDecimal totalSales = sales.stream()
             .map(Sale::getSalePrice)
             .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         int totalQty = sales.stream().mapToInt(Sale::getQuantitySold).sum();
-        
+
         double avgTransaction = totalSales.doubleValue() / Math.max(sales.size(), 1);
 
-        summaryTable.addCell(new PdfPCell(new Phrase(String.format("₹%.2f", totalSales.doubleValue()))));
-        summaryTable.addCell(new PdfPCell(new Phrase(String.valueOf(totalQty))));
-        summaryTable.addCell(new PdfPCell(new Phrase(String.valueOf(sales.size()))));
-        summaryTable.addCell(new PdfPCell(new Phrase(String.format("₹%.2f", avgTransaction))));
+        writer.println("Total Sales,Total Qty,Transactions,Avg/Transaction");
+        writer.printf("%.2f,%d,%d,%.2f%n", totalSales.doubleValue(), totalQty, sales.size(), avgTransaction);
+        writer.println();
 
-        document.add(summaryTable);
-        document.add(new Paragraph("\n"));
-
-        // Details Table
-        PdfPTable detailsTable = new PdfPTable(5);
-        detailsTable.setWidthPercentage(100);
-        detailsTable.setSpacingBefore(10f);
-
-        addHeaderCell(detailsTable, "Date");
-        addHeaderCell(detailsTable, "Product");
-        addHeaderCell(detailsTable, "Qty");
-        addHeaderCell(detailsTable, "Price");
-        addHeaderCell(detailsTable, "Total");
+        // Details table
+        writer.println("Date,Product,Qty,Price,Total");
 
         // ⚠️ If Sale has a getProduct() method, use s.getProduct().getName()
         // Otherwise, use s.getProductName() or whatever field you have
         for (Sale sale : sales) {
-            detailsTable.addCell(new PdfPCell(new Phrase(
-                sale.getSaleDate().format(DateTimeFormatter.ofPattern("dd-MMM-yyyy"))
-            )));
-            detailsTable.addCell(new PdfPCell(new Phrase(sale.getProduct().getName())));
-            detailsTable.addCell(new PdfPCell(new Phrase(String.valueOf(sale.getQuantitySold()))));
-            detailsTable.addCell(new PdfPCell(new Phrase(String.format("₹%.2f", 
-                sale.getSalePrice().divide(BigDecimal.valueOf(sale.getQuantitySold())).doubleValue()))));
-            detailsTable.addCell(new PdfPCell(new Phrase(String.format("₹%.2f", 
-                sale.getSalePrice().doubleValue()))));
+            String date = sale.getSaleDate().format(DateTimeFormatter.ofPattern("dd-MMM-yyyy"));
+            String product = sale.getProduct().getName();
+            int qty = sale.getQuantitySold();
+            double price = sale.getSalePrice().divide(BigDecimal.valueOf(qty), 2, java.math.RoundingMode.HALF_UP).doubleValue();
+            double total = sale.getSalePrice().doubleValue();
+
+            writer.printf("%s,%s,%d,%.2f,%.2f%n", date, escapeCsv(product), qty, price, total);
         }
 
-        document.add(detailsTable);
-        document.close();
+        writer.flush();
+        writer.close();
 
         return baos.toByteArray();
     }
 
-    private void addHeaderCell(PdfPTable table, String text) {
-        PdfPCell cell = new PdfPCell(new Phrase(text));
-        cell.setBackgroundColor(new BaseColor(52, 73, 94));
-        cell.getPhrase().getFont().setColor(BaseColor.WHITE);
-        cell.getPhrase().getFont().setStyle(Font.BOLD);
-        table.addCell(cell);
+    /** Wraps a CSV field in quotes if it contains a comma, to avoid breaking columns. */
+    private String escapeCsv(String field) {
+        if (field == null) return "";
+        if (field.contains(",") || field.contains("\"")) {
+            return "\"" + field.replace("\"", "\"\"") + "\"";
+        }
+        return field;
     }
 
     // ==================== DTO CLASSES ====================

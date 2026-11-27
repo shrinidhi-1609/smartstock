@@ -19,18 +19,19 @@ public class ReportController {
     private ReportGenerationService reportGenerationService;
 
     /**
-     * Generate report (chart or PDF) based on natural language query
+     * Generate report (chart or CSV) based on natural language query
      * 
      * Examples:
      * POST /api/reports/generate
      * {
-     *   "query": "என்ன விற்றேன் கடைசி மாசம் PDF-ல?",
-     *   "ownerId": "owner123"
+     *   "query": "என்ன விற்றேன் கடைசி மாசம் report-ல?",
+     *   "ownerId": "owner123",
+     *   "businessType": "pharmacy"
      * }
      * 
-     * Response (if PDF):
-     * - Headers: Content-Type: application/pdf, Content-Disposition: attachment
-     * - Body: PDF bytes
+     * Response (if CSV):
+     * - Headers: Content-Type: text/csv, Content-Disposition: attachment
+     * - Body: CSV bytes
      * 
      * Response (if Chart):
      * {
@@ -60,18 +61,28 @@ public class ReportController {
                 .body(new ReportResponse("error", "OwnerId is required", null, null));
         }
 
+        // 🔧 FIX: businessType is now required — without it, reports pulled
+        // sales across ALL of an owner's businesses (e.g. supermarket +
+        // pharmacy under one account), so every report showed supermarket
+        // data no matter which business it was requested for.
+        if (request.getBusinessType() == null || request.getBusinessType().isEmpty()) {
+            return ResponseEntity.badRequest()
+                .body(new ReportResponse("error", "BusinessType is required", null, null));
+        }
+
         try {
             ReportResponse response = reportGenerationService.generateReport(
                 request.getQuery(),
-                request.getOwnerId()
+                request.getOwnerId(),
+                request.getBusinessType()
             );
 
-            // If PDF, return as file download
+            // If CSV (field name kept as pdfData from the old DTO — now holds CSV bytes), return as file download
             if (response.getPdfData() != null && response.getPdfData().length > 0) {
                 HttpHeaders headers = new HttpHeaders();
-                headers.setContentType(MediaType.APPLICATION_PDF);
+                headers.setContentType(MediaType.parseMediaType("text/csv"));
                 headers.setContentDispositionFormData("attachment", 
-                    "sales_report_" + System.currentTimeMillis() + ".pdf");
+                    "sales_report_" + System.currentTimeMillis() + ".csv");
                 return new ResponseEntity<>(response.getPdfData(), headers, HttpStatus.OK);
             }
 
@@ -86,7 +97,7 @@ public class ReportController {
     }
 
     /**
-     * Generate chart data only (not PDF)
+     * Generate chart data only (not CSV)
      * Returns chart-ready data structure with labels, datasets, and summary
      */
     @PostMapping("/chart")
@@ -98,12 +109,18 @@ public class ReportController {
                 .body(new ReportResponse("error", "Query cannot be empty", null, null));
         }
 
+        if (request.getBusinessType() == null || request.getBusinessType().isEmpty()) {
+            return ResponseEntity.badRequest()
+                .body(new ReportResponse("error", "BusinessType is required", null, null));
+        }
+
         // Force chart format
         String modifiedQuery = request.getQuery() + " (show as chart)";
         
         ReportResponse response = reportGenerationService.generateReport(
             modifiedQuery,
-            request.getOwnerId()
+            request.getOwnerId(),
+            request.getBusinessType()
         );
 
         if (!response.isSuccess()) {
@@ -114,11 +131,11 @@ public class ReportController {
     }
 
     /**
-     * Generate PDF only (not chart data)
-     * Returns PDF file for download
+     * Generate CSV only (not chart data)
+     * Returns CSV file for download
      */
     @PostMapping("/pdf")
-    public ResponseEntity<?> generatePDF(
+    public ResponseEntity<?> generateCsvReport(
             @RequestBody GenerateReportRequest request) {
         
         if (request.getQuery() == null || request.getQuery().isEmpty()) {
@@ -126,23 +143,29 @@ public class ReportController {
                 .body(new ReportResponse("error", "Query cannot be empty", null, null));
         }
 
-        // Force PDF format
-        String modifiedQuery = request.getQuery() + " (as PDF)";
+        if (request.getBusinessType() == null || request.getBusinessType().isEmpty()) {
+            return ResponseEntity.badRequest()
+                .body(new ReportResponse("error", "BusinessType is required", null, null));
+        }
+
+        // Force CSV/downloadable format
+        String modifiedQuery = request.getQuery() + " (as report)";
         
         ReportResponse response = reportGenerationService.generateReport(
             modifiedQuery,
-            request.getOwnerId()
+            request.getOwnerId(),
+            request.getBusinessType()
         );
 
         if (response.getPdfData() == null || response.getPdfData().length == 0) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(new ReportResponse("error", "PDF generation failed", null, null));
+                .body(new ReportResponse("error", "Report generation failed", null, null));
         }
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentType(MediaType.parseMediaType("text/csv"));
         headers.setContentDispositionFormData("attachment", 
-            "sales_report_" + System.currentTimeMillis() + ".pdf");
+            "sales_report_" + System.currentTimeMillis() + ".csv");
         
         return new ResponseEntity<>(response.getPdfData(), headers, HttpStatus.OK);
     }
@@ -152,12 +175,14 @@ public class ReportController {
     public static class GenerateReportRequest {
         private String query;
         private String ownerId;
+        private String businessType;
 
         public GenerateReportRequest() {}
 
-        public GenerateReportRequest(String query, String ownerId) {
+        public GenerateReportRequest(String query, String ownerId, String businessType) {
             this.query = query;
             this.ownerId = ownerId;
+            this.businessType = businessType;
         }
 
         public String getQuery() { return query; }
@@ -165,5 +190,8 @@ public class ReportController {
 
         public String getOwnerId() { return ownerId; }
         public void setOwnerId(String ownerId) { this.ownerId = ownerId; }
+
+        public String getBusinessType() { return businessType; }
+        public void setBusinessType(String businessType) { this.businessType = businessType; }
     }
 }

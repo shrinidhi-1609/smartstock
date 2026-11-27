@@ -26,18 +26,11 @@ public class GeminiService {
         this.objectMapper = new ObjectMapper();
     }
 
-    // ==================== EXISTING METHOD - Keep as is ====================
-    // (Your existing Gemini content generation method, if any)
-
-    // ==================== NEW METHOD - Report Intent Detection ====================
+    // ==================== Report Intent Detection ====================
 
     /**
      * Detect report intent from natural language query using Gemini AI
      * Returns JSON with format, timeframe, reportType, confidence
-     * 
-     * Example:
-     *   Input: "என்ன விற்றேன் கடைசி மாசம் PDF-ல?"
-     *   Output: {"format": "pdf", "timeframe": "month", "reportType": "sales", "confidence": "high"}
      */
     public String detectReportIntent(String userQuery) {
         String prompt = String.format("""
@@ -68,7 +61,7 @@ public class GeminiService {
             """, userQuery);
 
         try {
-            String rawResponse = callGeminiApi(prompt);
+            String rawResponse = callGeminiApi(prompt, 200);
             return cleanJsonResponse(rawResponse);
         } catch (Exception e) {
             System.err.println("Gemini API call failed: " + e.getMessage());
@@ -76,26 +69,72 @@ public class GeminiService {
         }
     }
 
+    // ==================== General-purpose Gemini calls ====================
+
     /**
-     * Call Gemini API with the given prompt
-     * Returns raw response text
+     * General-purpose Gemini call with extra user/business context appended
+     * to the prompt before sending. Falls back to detectReportIntent()
+     * (keyword-based) if the API call fails.
      */
-    private String callGeminiApi(String prompt) {
+    public String askGemini(String prompt, String userContext) {
+        try {
+            String fullPrompt = prompt;
+            if (userContext != null && !userContext.isBlank()) {
+                fullPrompt = prompt + "\n\nContext:\n" + userContext;
+            }
+            String response = callGeminiApi(fullPrompt, 200);
+            if (response == null) {
+                return detectReportIntent(prompt);
+            }
+            return response;
+        } catch (Exception e) {
+            System.err.println("askGemini failed: " + e.getMessage());
+            return detectReportIntent(prompt);
+        }
+    }
+
+    /**
+     * Raw call to Gemini - no context wrapping, no JSON cleanup.
+     * Default token budget (200) — fine for short responses.
+     */
+    public String askGeminiRaw(String prompt) {
+        return askGeminiRaw(prompt, 200);
+    }
+
+    /**
+     * Raw call to Gemini with a custom maxOutputTokens budget.
+     * 🔑 FIX: CategoryInsightService needs a much bigger JSON response
+     * (per-product reasons + clearance + festival, English AND Tamil) than
+     * the old hardcoded 200-token limit allowed — Gemini was getting cut off
+     * mid-string (finish_reason=MAX_TOKENS), causing JsonEOFException on parse.
+     * Callers that need more room now pass their own budget.
+     */
+    public String askGeminiRaw(String prompt, int maxOutputTokens) {
+        try {
+            return callGeminiApi(prompt, maxOutputTokens);
+        } catch (Exception e) {
+            System.err.println("askGeminiRaw failed: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Call Gemini API with the given prompt and token budget.
+     * Returns raw response text.
+     */
+    private String callGeminiApi(String prompt, int maxOutputTokens) {
         try {
             String url = geminiApiUrl + "?key=" + geminiApiKey;
 
-            // Build request body
-            String requestBody = buildGeminiRequest(prompt);
+            String requestBody = buildGeminiRequest(prompt, maxOutputTokens);
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
 
             HttpEntity<String> entity = new HttpEntity<>(requestBody, headers);
 
-            // Call Gemini API
             String response = restTemplate.postForObject(url, entity, String.class);
 
-            // Extract text from response
             return extractTextFromGeminiResponse(response);
         } catch (Exception e) {
             System.err.println("Gemini API error: " + e.getMessage());
@@ -105,9 +144,9 @@ public class GeminiService {
     }
 
     /**
-     * Build Gemini API request JSON
+     * Build Gemini API request JSON with a configurable token budget.
      */
-    private String buildGeminiRequest(String prompt) {
+    private String buildGeminiRequest(String prompt, int maxOutputTokens) {
         return String.format("""
             {
               "contents": [
@@ -123,22 +162,30 @@ public class GeminiService {
                 "temperature": 0.2,
                 "topP": 0.8,
                 "topK": 40,
-                "maxOutputTokens": 200
+                "maxOutputTokens": %d
               }
             }
-            """, escapeJson(prompt));
+            """, escapeJson(prompt), maxOutputTokens);
     }
 
     /**
-     * Extract text content from Gemini API response
+     * Extract text content from Gemini API response.
+     * Also logs finishReason so truncation is visible in logs going forward.
      */
     private String extractTextFromGeminiResponse(String response) {
         try {
             JsonNode root = objectMapper.readTree(response);
             JsonNode candidates = root.get("candidates");
-            
+
             if (candidates != null && candidates.isArray() && candidates.size() > 0) {
-                JsonNode content = candidates.get(0).get("content");
+                JsonNode candidate = candidates.get(0);
+
+                JsonNode finishReason = candidate.get("finishReason");
+                if (finishReason != null && "MAX_TOKENS".equals(finishReason.asText())) {
+                    System.err.println("⚠️ Gemini response truncated (MAX_TOKENS) — increase maxOutputTokens for this call.");
+                }
+
+                JsonNode content = candidate.get("content");
                 if (content != null) {
                     JsonNode parts = content.get("parts");
                     if (parts != null && parts.isArray() && parts.size() > 0) {
@@ -157,9 +204,8 @@ public class GeminiService {
      */
     private String cleanJsonResponse(String raw) {
         if (raw == null) return null;
-        
+
         return raw.replaceAll("```json", "")
-                  .replaceAll("```", "")
                   .replaceAll("```", "")
                   .trim();
     }
@@ -174,14 +220,4 @@ public class GeminiService {
                    .replace("\r", "\\r")
                    .replace("\t", "\\t");
     }
-
-    // ==================== EXISTING CONTENT GENERATION (Keep your existing method) ====================
-    // If you have an existing generateContent or similar method, keep it here unchanged
-    // Example:
-    /*
-    public String generateContent(String prompt) {
-        // Your existing implementation
-        return callGeminiApi(prompt);
-    }
-    */
 }

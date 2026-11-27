@@ -23,9 +23,6 @@ public class CategoryInsightService {
 
     private final ObjectMapper mapper = new ObjectMapper();
 
-    // 🔑 Simple month → festival calendar (Gregorian approximation — lunar festivals
-    // shift year to year, but this is good enough for a "what's coming up" nudge).
-    // Keywords are matched loosely against product/category names.
     private static final Map<Integer, String[]> FESTIVAL_CALENDAR = new HashMap<>();
     static {
         FESTIVAL_CALENDAR.put(1,  new String[]{"Pongal / Makar Sankranti", "sugarcane", "rice", "jaggery", "kitchenware", "sweets", "clothing"});
@@ -47,9 +44,8 @@ public class CategoryInsightService {
         List<Sale> allSales = saleRepository.findByProduct_BusinessType(businessType);
         LocalDateTime cutoff = LocalDateTime.now().minusDays(30);
 
-        // ── Step 1: compute sales + effective rating per product ───────────
         List<Map<String, Object>> scored = new ArrayList<>();
-        int maxSales = 1; // avoid divide-by-zero
+        int maxSales = 1;
         for (Product p : categoryProducts) {
             int unitsSold30d = allSales.stream()
                     .filter(s -> s.getProduct().getProductId().equals(p.getProductId()))
@@ -62,43 +58,40 @@ public class CategoryInsightService {
             row.put("productId", p.getProductId());
             row.put("productName", p.getProductName());
             row.put("rating", p.getRating() != null ? p.getRating() : null);
-            row.put("effectiveRating", p.getRating() != null ? p.getRating() : 3.0); // used only for scoring
+            row.put("effectiveRating", p.getRating() != null ? p.getRating() : 3.0);
             row.put("unitsSold30d", unitsSold30d);
             row.put("currentStock", p.getCurrentStock());
             row.put("expiryDate", p.getExpiryDate());
             scored.add(row);
         }
 
-        // ── Step 2: combined score (rating 0-5 weighted 50%, normalized sales 50%) → sort descending ──
         final int finalMaxSales = maxSales;
         for (Map<String, Object> row : scored) {
             double rating = (double) row.get("effectiveRating");
             int sales = (int) row.get("unitsSold30d");
-            double normalizedSales = (sales / (double) finalMaxSales) * 5.0; // scale to 0-5
+            double normalizedSales = (sales / (double) finalMaxSales) * 5.0;
             double combinedScore = (rating * 0.5) + (normalizedSales * 0.5);
             row.put("combinedScore", Math.round(combinedScore * 100.0) / 100.0);
         }
         scored.sort((a, b) -> Double.compare((double) b.get("combinedScore"), (double) a.get("combinedScore")));
 
-        // ── Step 3: decide action deterministically (average sales as the bar) ──
         double avgSales = scored.stream().mapToInt(r -> (int) r.get("unitsSold30d")).average().orElse(0);
         for (Map<String, Object> row : scored) {
             double rating = (double) row.get("effectiveRating");
             int sales = (int) row.get("unitsSold30d");
             String action;
             if (rating >= 4.0 && sales < avgSales) {
-                action = "INCREASE"; // well-liked, underselling — push it
+                action = "INCREASE";
             } else if (rating < 2.8 && sales >= avgSales) {
-                action = "QUALITY_CHECK"; // selling despite poor rating — risk
+                action = "QUALITY_CHECK";
             } else if (rating < 2.8 && sales < avgSales) {
-                action = "DECREASE"; // weak on both fronts
+                action = "DECREASE";
             } else {
-                action = "MAINTAIN"; // performing as expected
+                action = "MAINTAIN";
             }
             row.put("action", action);
         }
 
-        // ── Step 4: expiry clearance candidates (expiring soon + below-average sales) ──
         List<Map<String, Object>> clearanceCandidates = new ArrayList<>();
         LocalDate today = LocalDate.now();
         for (Map<String, Object> row : scored) {
@@ -114,7 +107,6 @@ public class CategoryInsightService {
             }
         }
 
-        // ── Step 5: festival suggestion for current month, matched to this category's products ──
         int currentMonth = today.getMonthValue();
         String[] festivalInfo = FESTIVAL_CALENDAR.get(currentMonth);
         List<String> festivalMatchedProducts = new ArrayList<>();
@@ -129,20 +121,24 @@ public class CategoryInsightService {
             }
         }
 
-        // ── Step 6: ONE Gemini call — reasoning text only (English + Tamil), numbers already decided ──
+        // 🔑 FIX: was askGeminiRaw(prompt) → hardcoded 200-token limit in
+        // GeminiService truncated this response (products + clearance +
+        // festival, English AND Tamil), causing JsonEOFException below.
+        // Now explicitly requesting a bigger budget for this call only.
         String prompt = buildPrompt(scored, clearanceCandidates, festivalName, festivalMatchedProducts);
-        String raw = geminiService.askGeminiRaw(prompt);
-        String clean = raw.replaceAll("```json", "").replaceAll("```", "").trim();
+        String raw = geminiService.askGeminiRaw(prompt, 2048);
+        String clean = raw != null
+                ? raw.replaceAll("```json", "").replaceAll("```", "").trim()
+                : "";
 
         Map<String, Object> aiText;
         try {
-            aiText = mapper.readValue(clean, Map.class);
+            aiText = clean.isBlank() ? Map.of() : mapper.readValue(clean, Map.class);
         } catch (Exception e) {
             e.printStackTrace();
             aiText = Map.of();
         }
 
-        // ── Step 7: merge Gemini's text with our computed numbers ──
         List<Map<String, Object>> productInsightsAi = (List<Map<String, Object>>) aiText.getOrDefault("productInsights", List.of());
         for (Map<String, Object> row : scored) {
             String name = (String) row.get("productName");
