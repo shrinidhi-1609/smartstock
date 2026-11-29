@@ -41,7 +41,7 @@ export default function BulkUpload({ onClose, onSuccess }) {
       formData.append("file", file);
       formData.append("ownerId", ownerId);
 
-      const res = await fetch("http://localhost:8080/api/products/bulk-upload", {
+      const res = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/products/bulk-upload`, {
         method: "POST",
         body: formData,
       });

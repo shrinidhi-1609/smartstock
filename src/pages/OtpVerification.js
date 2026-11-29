@@ -15,7 +15,7 @@ export default function OtpVerification() {
     try {
 
       const response = await fetch(
-        `http://localhost:8080/api/auth/verify-otp?email=${email}&otp=${otp}`,
+        `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/auth/verify-otp?email=${email}&otp=${otp}`,
         {
           method: "POST"
         }

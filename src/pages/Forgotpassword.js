@@ -33,7 +33,7 @@ export default function ForgotPassword() {
     try {
       setLoading(true);
       const response = await fetch(
-        "http://localhost:8080/api/auth/forgot-password",
+        `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/auth/forgot-password`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -78,7 +78,7 @@ export default function ForgotPassword() {
     try {
       setLoading(true);
       const response = await fetch(
-        "http://localhost:8080/api/auth/reset-password",
+        `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/auth/reset-password`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

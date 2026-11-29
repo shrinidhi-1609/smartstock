@@ -125,7 +125,7 @@ export default function CategoryInsights() {
     setInsights(null);
     try {
       const res = await fetch(
-        `http://localhost:8080/api/insights/category?businessType=${businessType}&ownerId=${ownerId}&categoryId=${categoryId}`
+        `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/insights/category?businessType=${businessType}&ownerId=${ownerId}&categoryId=${categoryId}`
       );
       const data = await res.json();
       setInsights(data);

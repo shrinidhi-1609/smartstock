@@ -114,8 +114,8 @@ export default function Login() {
     // Fetch full user details
     try {
       const url = isPhone
-        ? `http://localhost:8080/api/auth/user-by-phone?phone=${encodeURIComponent(identifierForUserFetch)}`
-        : `http://localhost:8080/api/auth/user?email=${encodeURIComponent(identifierForUserFetch)}`;
+        ? `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/auth/user-by-phone?phone=${encodeURIComponent(identifierForUserFetch)}`
+        : `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/auth/user?email=${encodeURIComponent(identifierForUserFetch)}`;
       const userRes = await fetch(url);
       if (userRes.ok) {
         const userData = await userRes.json();
@@ -155,7 +155,7 @@ export default function Login() {
     try {
       setLoading(true);
 
-      const response = await fetch("http://localhost:8080/api/auth/login", {
+      const response = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
@@ -191,7 +191,7 @@ export default function Login() {
 
     try {
       setLoading(true);
-      const res = await fetch("http://localhost:8080/api/auth/send-login-otp", {
+      const res = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/auth/send-login-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phone: phone.trim() }),
@@ -224,7 +224,7 @@ export default function Login() {
 
     try {
       setLoading(true);
-      const res = await fetch("http://localhost:8080/api/auth/verify-login-otp", {
+      const res = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/auth/verify-login-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phone: phone.trim(), otp: otp.trim() }),

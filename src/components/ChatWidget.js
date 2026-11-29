@@ -3,7 +3,7 @@ import { MessageCircle, X, Send, Loader2, Mic, MicOff, Volume2, VolumeX } from "
 import { getUserBusinessType, getUserId } from "../utils/businessType";
 
 // TODO: change this to your actual backend base URL if it's not same-origin
-const API_BASE = "http://localhost:8080";
+const API_BASE = `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}`;
 
 // Languages available for voice input/output. Add more BCP-47 codes if needed.
 const VOICE_LANGUAGES = [

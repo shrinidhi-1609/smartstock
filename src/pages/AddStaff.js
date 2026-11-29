@@ -158,7 +158,7 @@ export default function AddStaff() {
     try {
       setLoading(true);
       const response = await fetch(
-        "http://localhost:8080/api/auth/add-staff",
+        `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/auth/add-staff`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

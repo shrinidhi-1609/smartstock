@@ -94,7 +94,7 @@ export default function StaffManagement() {
     try {
       setLoading(true);
       const res = await fetch(
-        `http://localhost:8080/api/staff/list?ownerId=${ownerId}`
+        `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/staff/list?ownerId=${ownerId}`
       );
       if (!res.ok) throw new Error("Failed to fetch staff list");
       const data = await res.json();
@@ -112,7 +112,7 @@ export default function StaffManagement() {
       setLogsLoading(true);
       setSelectedStaff(staffId);
       const res = await fetch(
-        `http://localhost:8080/api/staff/${staffId}/activity`
+        `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/staff/${staffId}/activity`
       );
       if (!res.ok) throw new Error("Failed to fetch activity");
       const data = await res.json();

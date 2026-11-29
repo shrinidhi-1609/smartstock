@@ -225,7 +225,7 @@ export default function Alerts() {
     try {
       const ownerId = getUserId();
       const res = await fetch(
-        `http://localhost:8080/api/reorder/suggestions?businessType=${businessType}&ownerId=${ownerId}`
+        `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/reorder/suggestions?businessType=${businessType}&ownerId=${ownerId}`
       );
       const data = await res.json();
       if (Array.isArray(data) && data[0]?.error) {

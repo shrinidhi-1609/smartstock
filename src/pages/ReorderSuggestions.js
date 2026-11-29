@@ -87,7 +87,7 @@ export default function ReorderSuggestions() {
     setLoading(true);
     try {
       const res = await fetch(
-        `http://localhost:8080/api/reorder/suggestions?businessType=${businessType}&ownerId=${ownerId}&branchName=${encodeURIComponent(branchName)}`
+        `${process.env.REACT_APP_API_URL || 'http://localhost:8080'}/api/reorder/suggestions?businessType=${businessType}&ownerId=${ownerId}&branchName=${encodeURIComponent(branchName)}`
       );
       const data = await res.json();
       setSuggestions(Array.isArray(data) ? data : []);
